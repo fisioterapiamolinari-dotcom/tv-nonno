@@ -79,8 +79,14 @@
   .form button { width: 100%; min-height: 58px; border-radius: 29px; font-weight: 700; margin-top: 12px; }
   .form .go { background: #1F66E5; color: #fff; }
   input { font: inherit; width: 100%; padding: 15px; border: 2px solid #6B7382; border-radius: 14px; background: #171A21; color: var(--txt);
-          text-transform: uppercase; -webkit-user-select: text; user-select: text; }
-  #codeErr { color: #FF9C91; }
+          -webkit-user-select: text; user-select: text; }
+  #code { text-transform: uppercase; }
+  #codeErr, #passErr { color: #FF9C91; margin: 8px 0 0; }
+  .form label { display: block; margin-bottom: 10px; }
+  .form .show { display: flex; align-items: center; gap: 10px; margin: 12px 0 0; font-size: 16px; color: var(--dim); }
+  .form .show input { width: 24px; height: 24px; margin: 0; accent-color: var(--sky); }
+  .form details { margin-top: 26px; border-top: 1px solid var(--line); }
+  .form summary { padding: 16px 0; color: var(--dim); }
 
   /* In orizzontale non ci sta: lì si scorre. */
   @media (orientation: landscape) and (max-height: 520px) {
@@ -97,22 +103,35 @@
     <ol>
       <li>Apri questa pagina con Safari e tocca <b>Condividi</b> (il quadrato con la freccia in su).</li>
       <li>Scegli <b>Aggiungi alla schermata Home</b>.</li>
-      <li>Apri «TV del nonno» dalla nuova icona e incolla lì il codice.</li>
+      <li>Apri «TV del nonno» dalla nuova icona e scrivi lì la password.</li>
     </ol>
     <button id="skip">Continua qui senza icona</button>
   </section>
 
   <section id="setup" class="form" hidden>
     <h1>TV del nonno</h1>
-    <p>Incolla il <b>codice di collegamento</b>. Si trova sul telefono del nonno: app «Telecomando TV», Impostazioni TV, Copia codice.</p>
-    <input id="code" aria-label="Codice di collegamento" autocomplete="off" autocapitalize="characters" spellcheck="false">
-    <p id="codeErr" role="alert"></p>
-    <button class="go" id="save">Collega</button>
+    <form id="unlock">
+      <label for="pass">Scrivi la <b>password di famiglia</b></label>
+      <input type="text" name="username" value="TV del nonno" autocomplete="username" hidden>
+      <input id="pass" type="password" name="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false">
+      <label class="show"><input type="checkbox" id="see"> Mostra la password</label>
+      <p id="passErr" role="alert"></p>
+      <button class="go" id="open">Sblocca e collega</button>
+      <button type="button" id="copy">Copia il codice</button>
+    </form>
+    <details id="byCode">
+      <summary>Ho già il codice</summary>
+      <input id="code" aria-label="Codice di collegamento" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      <p id="codeErr" role="alert"></p>
+      <button type="button" id="paste">Incolla</button>
+      <button type="button" class="go" id="save">Collega con il codice</button>
+    </details>
+    <button type="button" id="back" hidden>Annulla</button>
   </section>
 
   <header id="head" hidden>
     <div class="now"><div id="tv">Mi collego…</div><div id="msg" role="status"></div></div>
-    <button class="ico" id="change" aria-label="Cambia codice"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12 20 3M16 7l3 3"/></svg></button>
+    <button class="ico" id="change" aria-label="Password e codice"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12 20 3M16 7l3 3"/></svg></button>
     <button class="ico" id="power" aria-label="Spegni la TV"><svg viewBox="0 0 24 24"><path d="M12 3v9M6.5 6.8a8 8 0 1 0 11 0"/></svg></button>
   </header>
 
@@ -181,11 +200,14 @@ class Link {
   stop() { this.stopped = true; clearInterval(this.timer); this.socks.forEach(s => s && s.close()); }
   get online() { return this.ready.some(Boolean); }
 
+  /** Chiude i collegamenti mentre la pagina è nascosta: il browser la rallenta e i server la scollegherebbero. */
+  pause() { this.paused = true; this.socks.forEach((s, i) => { clearTimeout(this["re" + i]); this.drop(i, s); }); }
   /** Rifà subito i collegamenti (es. quando si riapre l'app). */
-  refresh() { this.socks.forEach((s, i) => { this.tries[i] = 0; this.drop(i, s); this.open(i); }); }
+  refresh() {
+    this.paused = false; this.socks.forEach((s, i) => { this.tries[i] = 0; this.drop(i, s); this.open(i); }); }
 
   open(i) {
-    if (this.stopped) return;
+    if (this.stopped || this.paused) return;
     clearTimeout(this["re" + i]);
     let ws;
     try { ws = new WebSocket(BROKERS[i], "mqtt"); } catch (e) { return this.retry(i); }
@@ -228,10 +250,10 @@ class Link {
     if (ws) { ws.onclose = null; ws.onmessage = null; ws.onopen = null; try { ws.close(); } catch (e) {} }
     this.socks[i] = null;
     const was = this.online; this.ready[i] = false;
-    if (was && !this.online && !this.stopped) this.onLink(false);
+    if (was && !this.online && !this.stopped && !this.paused) this.onLink(false);
   }
   retry(i) {
-    if (this.stopped) return;
+    if (this.stopped || this.paused) return;
     clearTimeout(this["re" + i]);
     this["re" + i] = setTimeout(() => this.open(i), Math.min(1500 * 2 ** this.tries[i]++, 30000));
   }
@@ -278,7 +300,7 @@ function packet(head, body) {
 
 const $ = id => document.getElementById(id);
 const PHONE_SILENT = "Il telefono del nonno non risponde: forse è spento o senza Internet.";
-let link = null, waiting = new Map(), latest = null, stateTime = 0, skipInstall = false;
+let link = null, waiting = new Map(), latest = null, stateTime = 0, skipInstall = false, changing = false, downTimer;
 
 let toastTimer;
 /** Gli esiti normali stanno in una riga; gli errori, più lunghi, in un avviso che si chiude da solo. */
@@ -316,19 +338,25 @@ function sendDial() {
 }
 
 function show() {
-  const code = localStorage.getItem("code");
+  const saved = localStorage.getItem("code"), code = changing ? null : saved;
+  $("back").hidden = !(changing && saved);
+  $("unlock").hidden = !LOCKED; $("byCode").open = !LOCKED;
   // Su iPhone l'icona sulla Home ha una memoria separata da Safari: il codice va inserito lì.
-  const askInstall = !code && !skipInstall && /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone;
+  const askInstall = !code && !changing && !skipInstall && /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone;
   $("install").hidden = !askInstall;
   $("setup").hidden = !!code || askInstall; $("remote").hidden = $("head").hidden = !code;
   if (link) { link.stop(); link = null; }
+  clearTimeout(downTimer);
   waiting.forEach(w => { clearTimeout(w.t); if (w.btn) w.btn.classList.remove("wait"); });
   waiting.clear();
   if (!code) return;
   setNow("Mi collego…"); say("");
   link = new Link(code, onReply, up => {
+    clearTimeout(downTimer);
     if (up) press("ping", "", null);
-    else { setNow("Senza collegamento"); say("Riprovo da solo: controlla Internet su questo telefono.", true); }
+    else downTimer = setTimeout(() => {   // le cadute di pochi secondi si riparano da sole: non serve allarmare
+      setNow("Senza collegamento"); say("Riprovo da solo: controlla Internet su questo telefono.", true);
+    }, 6000);
   });
   link.start();
 }
@@ -358,10 +386,14 @@ async function press(cmd, arg, btn) {
   if (btn && btn.classList.contains("wait")) return;   // già in corso
   const slow = btn && (btn.dataset.c || btn.id === "power");
   if (slow) btn.classList.add("wait");
+  if (link && !link.online) {              // si sta ricollegando: il tasto aspetta qualche secondo
+    say("Mi ricollego…");
+    for (let i = 0; i < 30 && link && !link.online; i++) await new Promise(r => setTimeout(r, 200));
+  }
   const id = link ? await link.send(cmd, arg) : null;
   if (!id) {
     if (slow) btn.classList.remove("wait");
-    say("Non sono ancora collegato: attendi qualche secondo e riprova.", true);
+    say("Non riesco a collegarmi: controlla Internet su questo telefono e riprova.", true);
     return;
   }
   latest = id;
@@ -385,23 +417,65 @@ $("remote").addEventListener("click", e => {
 $("power").onclick = () => press($("power").classList.contains("off") ? "poweron" : "poweroff", "", $("power"));
 $("toast").onclick = () => { $("toast").hidden = true; };
 document.addEventListener("touchstart", () => {}, { passive: true });   // su iPhone attiva l'effetto dei tasti premuti
+function connectWith(code) {
+  localStorage.setItem("code", code);
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  $("code").value = $("pass").value = $("codeErr").textContent = $("passErr").textContent = "";
+  changing = false; show();
+}
 $("save").onclick = () => {
   const c = normalize($("code").value);
   if (c.length !== 26) { $("codeErr").textContent = "Il codice deve avere 26 caratteri, trattini esclusi. Copialo di nuovo per intero."; return; }
-  $("codeErr").textContent = ""; $("code").value = "";
-  localStorage.setItem("code", c); show();
+  connectWith(c);
 };
-$("change").onclick = () => {
-  if (confirm("Vuoi inserire un altro codice? Quello attuale verrà tolto da questo telefono.")) {
-    localStorage.removeItem("code"); show();
+$("paste").onclick = async () => {
+  try { $("code").value = await navigator.clipboard.readText(); $("codeErr").textContent = ""; }
+  catch (e) { $("codeErr").textContent = "Non riesco a incollare da solo: tieni premuto sulla casella e scegli Incolla."; }
+};
+$("change").onclick = () => { changing = true; show(); };
+$("back").onclick = () => { changing = false; show(); };
+$("see").onchange = () => { $("pass").type = $("see").checked ? "text" : "password"; };
+
+/* Il codice sta in questa pagina solo cifrato (AES-256-GCM); la chiave si ricava dalla password.
+   Si genera con blocca-codice.mjs. */
+const LOCKED = {"n":1000000,"salt":"0cxUW28tvxDFlQqPunlr9w==","iv":"kchC1xuXQJbFbJ2W","data":"HXYwQ/n/bQrlEPhwizB/YeaiaJsCv/9u/bqA/1UTAiLbzpfuectCla/JvrK8q8Q="}; // LOCKED
+async function unlock(password) {
+  const b = x => Uint8Array.from(atob(x), c => c.charCodeAt(0));
+  const base = await crypto.subtle.importKey("raw", enc.encode(password.toLowerCase().replace(/[^a-z0-9]/g, "")), "PBKDF2", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: b(LOCKED.salt), iterations: LOCKED.n },
+    base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+  return dec.decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b(LOCKED.iv) }, key, b(LOCKED.data)));
+}
+const WRONG = "Password sbagliata. Controllala con «Mostra la password».";
+$("unlock").onsubmit = async e => {
+  e.preventDefault();
+  $("passErr").textContent = ""; $("open").classList.add("wait");
+  try { connectWith(normalize(await unlock($("pass").value))); }
+  catch (err) { $("passErr").textContent = WRONG; }
+  $("open").classList.remove("wait");
+};
+$("copy").onclick = async () => {
+  $("passErr").textContent = "";
+  const code = unlock($("pass").value);
+  try {
+    // Safari permette di copiare solo se la richiesta parte subito dal tocco: per questo riceve una promessa.
+    const copied = navigator.clipboard.write([new ClipboardItem({ "text/plain": code.then(c => new Blob([c], { type: "text/plain" })) })]);
+    copied.catch(() => {});
+    await code;
+    await copied;
+    $("copy").textContent = "Codice copiato";
+    setTimeout(() => { $("copy").textContent = "Copia il codice"; }, 3000);
+  } catch (err) {
+    $("passErr").textContent = await code.then(() => "Questo telefono non permette di copiare: usa «Sblocca e collega».", () => WRONG);
   }
 };
 $("skip").onclick = () => { skipInstall = true; show(); };
-let hiddenAt = 0;
+let hiddenAt = 0, pauseTimer;
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) { hiddenAt = Date.now(); return; }
+  clearTimeout(pauseTimer);
   if (!link) return;
-  if (Date.now() - hiddenAt > 10000) { setNow("Mi collego…"); link.refresh(); }
+  if (document.hidden) { hiddenAt = Date.now(); const l = link; pauseTimer = setTimeout(() => l.pause(), 20000); return; }
+  if (link.paused || Date.now() - hiddenAt > 10000) { say("Mi ricollego…"); link.refresh(); }
 });
 show();
 </script>
