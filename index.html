@@ -113,7 +113,7 @@
     <form id="unlock">
       <label for="pass">Scrivi la <b>password di famiglia</b></label>
       <input type="text" name="username" value="TV del nonno" autocomplete="username" hidden>
-      <input id="pass" type="password" name="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false">
+      <input id="pass" type="password" inputmode="numeric" name="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false">
       <label class="show"><input type="checkbox" id="see"> Mostra la password</label>
       <p id="passErr" role="alert"></p>
       <button class="go" id="open">Sblocca e collega</button>
@@ -438,7 +438,7 @@ $("see").onchange = () => { $("pass").type = $("see").checked ? "text" : "passwo
 
 /* Il codice sta in questa pagina solo cifrato (AES-256-GCM); la chiave si ricava dalla password.
    Si genera con blocca-codice.mjs. */
-const LOCKED = {"n":1000000,"salt":"0cxUW28tvxDFlQqPunlr9w==","iv":"kchC1xuXQJbFbJ2W","data":"HXYwQ/n/bQrlEPhwizB/YeaiaJsCv/9u/bqA/1UTAiLbzpfuectCla/JvrK8q8Q="}; // LOCKED
+const LOCKED = {"n":5000000,"salt":"G1T46OadxQG71LdQkXp6kA==","iv":"G/VMEHOD1Qua3tNE","data":"s/G0yNAOFB33vtSL2LUIgpxLfvLfgKcdbb0dGeqH2KrvD6AWJBd5YnGJNBQQJsY="}; // LOCKED
 async function unlock(password) {
   const b = x => Uint8Array.from(atob(x), c => c.charCodeAt(0));
   const base = await crypto.subtle.importKey("raw", enc.encode(password.toLowerCase().replace(/[^a-z0-9]/g, "")), "PBKDF2", false, ["deriveKey"]);
